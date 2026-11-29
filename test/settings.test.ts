@@ -81,6 +81,26 @@ describe("mountSettingsDialog", () => {
   });
 });
 
+describe("mountSettingsDialog: the close button (patterkit/patter#163)", () => {
+  it("closes as Cancel does, without saving", () => {
+    const onSave = vi.fn();
+    const dlg = mountSettingsDialog({
+      title: "Project settings",
+      sections: [{ id: "general", label: "General", mount: () => ({}) }],
+      onSave,
+    });
+    dlg.open();
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.settings-dialog")!;
+    const x = dialog.querySelector<HTMLButtonElement>(".settings-close")!;
+    expect(x.type).toBe("button");
+    x.click();
+    expect(dialog.open).toBe(false);
+    expect(dialog.returnValue).toBe("cancel");
+    expect(onSave).not.toHaveBeenCalled();
+    dlg.destroy();
+  });
+});
+
 describe("mountSettingsDialog: disabled tabs and the message channel", () => {
   it("a tab whose disabled() returns a reason renders inert with the reason as its data-tip", () => {
     let voiced = false;

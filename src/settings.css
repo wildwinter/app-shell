@@ -6,7 +6,7 @@
    ============================================================================ */
 
 .settings-dialog {
-  padding: 0; border: 0; border-radius: var(--radius-dialog);
+  position: relative; padding: 0; border: 0; border-radius: var(--radius-dialog);
   background: var(--surface); color: var(--ink);
   width: min(760px, 92vw); max-height: 82vh;
   /* The frame never scrolls: only the tab rail and the panels do. A dialog scrolls its own content by default,
@@ -22,7 +22,17 @@
 .settings-dialog { animation: var(--anim-panel-in); }
 .settings-dialog::backdrop { background: var(--scrim); animation: var(--anim-backdrop-in); }
 .settings-form { display: flex; flex-direction: column; max-height: 82vh; }
-.settings-title { margin: 0; padding: 16px 20px; font-family: var(--font-read, inherit); font-size: var(--text-xl); font-weight: 400; border-bottom: 1px solid var(--line-soft, var(--line)); }
+.settings-title { margin: 0; padding: 16px 52px 16px 20px; font-family: var(--font-read, inherit); font-size: var(--text-xl); font-weight: 400; border-bottom: 1px solid var(--line-soft, var(--line)); }
+
+/* The close button (settings.ts), drawn as the dialog frame's (dialog.css). */
+.settings-close {
+  position: absolute; top: 14px; right: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 4px; line-height: 0; cursor: pointer;
+  background: none; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted);
+  transition: border-color var(--dur-tint) var(--ease-standard), color var(--dur-tint) var(--ease-standard);
+}
+.settings-close:hover { border-color: var(--line); color: var(--ink); }
 
 .settings-body { display: flex; min-height: 0; flex: 1; }
 .settings-tabs { flex: none; width: 192px; overflow-y: auto; padding: 10px 8px; border-right: 1px solid var(--line-soft, var(--line)); display: flex; flex-direction: column; gap: 1px; }
@@ -43,7 +53,9 @@
    panels the tab switcher hides would all render at once. Opt back out. */
 .settings-panel[hidden] { display: none; }
 
-.settings-actions { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line-soft, var(--line)); }
+/* Cancel and Save on the right, as every dialog's actions row is (dialog.css); the error line, when it shows, takes
+   the room to their left (patterkit/patter#163: they had sat on the left). */
+.settings-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line-soft, var(--line)); }
 .settings-error { flex: 1; margin: 0; color: var(--danger); font-size: var(--text-md); }
 .settings-actions button { font: inherit; padding: 6px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
 .settings-actions button:hover { color: var(--accent); border-color: var(--accent); }

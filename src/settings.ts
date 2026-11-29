@@ -11,6 +11,8 @@
 // ---------------------------------------------------------------------------
 
 import { el } from "./dom.js";
+import { iconNode } from "./icons.js";
+import { tipWithKey } from "./keys.js";
 
 // --- list-editing core --------------------------------------------------------
 
@@ -211,6 +213,9 @@ export function mountSettingsDialog(opts: SettingsDialogOptions): SettingsDialog
   const error = el("p", "settings-error"); error.hidden = true;
   const cancel = el("button", "settings-cancel", "Cancel"); cancel.type = "button"; cancel.value = "cancel";
   const save = el("button", "settings-save primary", "Save"); save.value = "save";
+  // The x in the corner, as every dialog on the frame has (dialog.ts): Cancel by another name.
+  const closeButton = el("button", { className: "settings-close", tip: tipWithKey("Close", "Escape"), onClick: () => dialog.close("cancel") }, iconNode("close"));
+  closeButton.type = "button";
 
   const panelFor = new Map<string, HTMLElement>();
   const tabFor = new Map<string, HTMLButtonElement>();
@@ -255,6 +260,7 @@ export function mountSettingsDialog(opts: SettingsDialogOptions): SettingsDialog
     el("h2", "settings-title", opts.title),
     el("div", "settings-body", tabs, panels),
     el("div", "settings-actions", error, cancel, save),
+    closeButton,
   );
   dialog.append(form);
   document.body.append(dialog);

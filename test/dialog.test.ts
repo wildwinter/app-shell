@@ -51,6 +51,21 @@ describe("dialogFrame", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("has a close button in the corner that does what Escape does, last so it never takes the opening focus", () => {
+    const onClose = vi.fn();
+    const frame = dialogFrame({ title: "Ask", onClose });
+    frame.actions.append(el("button", "btn", "OK"));
+    const x = frame.dialog.querySelector<HTMLButtonElement>(".shell-dialog-close")!;
+    expect(x).not.toBeNull();
+    expect(x.type).toBe("button");
+    expect(x.getAttribute("aria-label")).toMatch(/^Close \((Esc|esc)\)$/);
+    expect(frame.dialog.lastElementChild).toBe(x);
+    frame.open();
+    x.click();
+    expect(frame.isOpen()).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("gives focus back to whatever opened it", () => {
     const opener = el("button", "", "Open");
     document.body.append(opener);

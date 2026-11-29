@@ -9,7 +9,8 @@
 // about, notes) were moved onto it first, which is how it is proven.
 //
 // What the frame owns: the backdrop, the panel, the enter and exit motion
-// (closeWithExit), Escape, and giving focus back to whatever had it when the
+// (closeWithExit), Escape and the close button in the corner (which does what
+// Escape does), and giving focus back to whatever had it when the
 // dialog opened, or, when that has gone from the page (an inspector that
 // re-rendered under the dialog), to the caller's `returnFocus`, the nearest
 // surviving ancestor that can take focus, or the host's fallback
@@ -23,6 +24,8 @@
 import { el } from "./dom.js";
 import { closeWithExit } from "./exit.js";
 import { canTakeFocus } from "./focus.js";
+import { iconNode } from "./icons.js";
+import { tipWithKey } from "./keys.js";
 
 /** An element to give focus to when a dialog closes, or a function asked for
  *  one at that moment (so it can find what a re-render put in the opener's
@@ -80,7 +83,12 @@ export function dialogFrame(opts: DialogFrameOptions): DialogFrame {
   const actions = el("div", "shell-dialog-actions");
   dialog.append(el("h2", "shell-dialog-title", opts.title));
   if (opts.sub !== undefined) dialog.append(el("p", "shell-dialog-sub", opts.sub));
-  dialog.append(body, actions);
+  // The x in the corner, which does exactly what Escape does (patterkit/patter#163: a dialog on Windows has one,
+  // and a Mac app's in-window dialogs usually do too). Last in the dialog, so the first control the caller put in
+  // still takes focus on open; it sits in the corner by position, not by order.
+  const closeButton = el("button", { className: "shell-dialog-close", tip: tipWithKey("Close", "Escape"), onClick: () => close() }, iconNode("close"));
+  closeButton.type = "button";
+  dialog.append(body, actions, closeButton);
   dialog.setAttribute("aria-label", opts.title);
   document.body.append(dialog);
 
