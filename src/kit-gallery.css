@@ -11,6 +11,10 @@
 .kit-gallery-layout {
   display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 18px;
   min-height: 0; max-height: 64vh;
+  /* The row is capped by the layout's height, not sized to its content: an auto
+     row grew to the panel's full height, so on a short window the panel never
+     scrolled and the dialog body clipped its last lines (Windows, 2026-11-29). */
+  grid-template-rows: minmax(0, 1fr);
 }
 .kit-gallery-shelves { overflow-y: auto; min-height: 0; padding: 2px; }
 .kit-gallery-panel {
@@ -76,7 +80,7 @@
 
 /* Narrow windows: the panel goes under the tiles. */
 @media (max-width: 760px) {
-  .kit-gallery-layout { grid-template-columns: minmax(0, 1fr); max-height: none; overflow-y: auto; }
+  .kit-gallery-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; max-height: none; overflow-y: auto; }
   .kit-gallery-panel { border-left: none; border-top: 1px solid var(--line); padding: 12px 2px 2px; overflow: visible; }
   .kit-gallery-shelves { overflow: visible; }
 }
