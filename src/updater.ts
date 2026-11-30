@@ -25,6 +25,11 @@
 //     back before it takes the front, and one nobody asked for puts focus on
 //     its safe button, so a keystroke meant for the window it covered cannot
 //     answer it.
+//   - A macOS copy signed by a team the app has LEFT never downloads. macOS
+//     installs an update only if the same Apple team signed it, so once an app
+//     moves to a new Apple Developer account every older copy refuses every
+//     later release, and fails where nobody sees it. Such a copy says a new
+//     version is out and opens the download page instead (`manualUpdate`).
 //
 // Only runs in a packaged build; in development the manual check says so rather
 // than failing obscurely.
@@ -34,11 +39,12 @@
 // contract below. Everything else is the same in every app.
 // ---------------------------------------------------------------------------
 
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, shell } from "electron";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProgressInfo, UpdateDownloadedEvent, UpdateInfo } from "electron-updater";
 import electronUpdater from "electron-updater";
+import { needsManualUpdate, readSigningTeam } from "./signing-team.js";
 import { frontForModal } from "./tool-window.js";
 
 /** Download progress, broadcast to every window so a live dialog can show it. */
@@ -102,6 +108,21 @@ export interface UpdaterOptions {
   activeWindow: () => BrowserWindow | null;
   /** The log file inside userData. */
   logFile?: string;
+  /** macOS: copies that can't install an update themselves, and where to send
+   *  their users instead. Set it when the app has moved to a new Apple team. */
+  manualUpdate?: UpdaterManualUpdate;
+}
+
+/** macOS installs an update only if the team that signed the running copy also
+ *  signed the download. A copy signed by one of `retiredMacTeams` therefore
+ *  never downloads: it tells the user a new version is out and opens
+ *  `downloadUrl`. Copies signed by any other team update as usual, so this
+ *  stays set for good. */
+export interface UpdaterManualUpdate {
+  /** Apple Team IDs the app was once signed by and no longer is. */
+  retiredMacTeams: readonly string[];
+  /** The page a user downloads the app from. */
+  downloadUrl: string;
 }
 
 let appName = "This app";
@@ -112,6 +133,14 @@ const activeWindow = (): BrowserWindow | null => activeWindowFn();
 const { autoUpdater, CancellationToken } = electronUpdater;
 
 let updateDownloaded: UpdateDownloadedEvent | null = null;
+
+// A copy signed by a retired team (see UpdaterManualUpdate). `teamChecked` settles once the copy's own
+// signature has been read; every check waits for it, so `manualOnly` is right before a feed answers.
+let manualUpdate: UpdaterManualUpdate | null = null;
+let manualOnly = false;
+let teamChecked: Promise<void> = Promise.resolve();
+let manualAvailable: UpdateInfo | null = null; // the newer version the feed last reported, in manual mode
+let manualOffered: string | null = null;       // the version already offered unasked, this run
 // Remember the last background error so the manual "Check for Updates" dialog can
 // surface it - otherwise a broken feed (network policy, expired cert, GitHub outage)
 // stays invisible and the user has no idea why updates never arrive.
@@ -218,6 +247,9 @@ function beginDownload(info: UpdateInfo, attempts: number): void {
 }
 
 autoUpdater.on("update-available", (info: UpdateInfo) => {
+  // This copy can't install it (a retired team signed it): note the version, and whoever ran the
+  // check offers the download page.
+  if (manualOnly) { manualAvailable = info; return; }
   if (download || updateDownloaded) return; // already downloading it, or already have it
   beginDownload(info, 0);
 });
@@ -339,11 +371,43 @@ autoUpdater.on("update-downloaded", (info: UpdateDownloadedEvent) => {
   win.webContents.send(UPDATER_CHANNELS.ready, ready);
 });
 
+/** Tell the user a newer version is out and offer the download page: all this copy can do when a
+ *  retired team signed it. `unasked` is the background check's, which puts focus on Later. */
+async function offerManualUpdate(win: BrowserWindow | null, info: UpdateInfo, unasked: boolean): Promise<void> {
+  if (!manualUpdate) return;
+  const response = await themedPrompt(win, {
+    message: `${appName} ${info.version} is available`,
+    detail: `This copy can't install the update for you, because ${appName}'s Apple Developer ID has changed. `
+      + "Sorry, it won't happen again! "
+      + `Download ${appName} ${info.version} and replace this copy with it. After that, updates install themselves again.`,
+    buttons: ["Open the download page", "Later"],
+    defaultId: 0,
+    cancelId: 1,
+    unasked,
+  });
+  if (response !== 0) return;
+  writeLog("info", [`manual update: opening ${manualUpdate.downloadUrl} for ${info.version}`]);
+  await shell.openExternal(manualUpdate.downloadUrl).catch((err: unknown) => writeLog("error", ["manual update: the download page didn't open -", err]));
+}
+
 /** Name the app and say how to find its window. Call once, at startup. */
 export function configureUpdater(opts: UpdaterOptions): void {
   appName = opts.appName;
   activeWindowFn = opts.activeWindow;
   if (opts.logFile !== undefined) logPath = join(app.getPath("userData"), opts.logFile);
+  manualUpdate = opts.manualUpdate ?? null;
+  manualOnly = false;
+  teamChecked = Promise.resolve();
+  if (manualUpdate && app.isPackaged && process.platform === "darwin") {
+    const retired = manualUpdate.retiredMacTeams;
+    teamChecked = readSigningTeam(app.getPath("exe")).then((team) => {
+      manualOnly = needsManualUpdate(team, retired);
+      if (!manualOnly) return;
+      // Nothing is ever downloaded in this mode, so there is nothing to install on quit either.
+      autoUpdater.autoInstallOnAppQuit = false;
+      writeLog("info", [`manual update: this copy is signed by team ${team}, which ${appName} has left; it will offer the download page instead of installing`]);
+    });
+  }
   // The chip's click. Only an update that is actually waiting restarts anything.
   ipcMain.removeAllListeners(UPDATER_CHANNELS.restart);
   ipcMain.on(UPDATER_CHANNELS.restart, () => { if (updateDownloaded) void quitAndInstallSafely(); });
@@ -352,7 +416,14 @@ export function configureUpdater(opts: UpdaterOptions): void {
 /** Fire-and-forget background check; periodic + on launch. No-op in dev. */
 export function startBackgroundUpdateCheck(): void {
   if (!app.isPackaged) return;
-  autoUpdater.checkForUpdates().catch((err) => {
+  void teamChecked.then(() => autoUpdater.checkForUpdates()).then(() => {
+    // A copy that can't install the update says so once per run and version, not every six hours.
+    const found = manualAvailable;
+    if (!manualOnly || !found || manualOffered === found.version) return;
+    manualOffered = found.version;
+    writeLog("info", [`manual update: ${found.version} is available; offering the download page`]);
+    return offerManualUpdate(activeWindow(), found, true);
+  }).catch((err) => {
     console.error("AutoUpdater background check failed:", err?.message || err);
   });
 }
@@ -395,6 +466,25 @@ export async function manualCheckForUpdates(win?: BrowserWindow | null): Promise
   }
 
   try {
+    await teamChecked;
+    if (manualOnly) {
+      // This copy can't install an update: say what the feed has, and offer the download page.
+      manualAvailable = null;
+      await autoUpdater.checkForUpdates();
+      const found = manualAvailable as UpdateInfo | null;
+      if (found) {
+        manualOffered = found.version;
+        await offerManualUpdate(parent, found, false);
+      } else {
+        await themedPrompt(parent, {
+          message: "You're on the latest version.",
+          detail: `${appName} ${app.getVersion()} is up to date.`,
+          buttons: ["OK"],
+        });
+      }
+      lastBackgroundError = null;
+      return;
+    }
     // A manual check starts a fresh retry cycle: if the last one gave up, this is the user asking again.
     await autoUpdater.checkForUpdates();
     // With autoDownload off, `update-available` (fired during the await) starts the managed download,
